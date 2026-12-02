@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Camera + Motion permission demos</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 16px;
+        max-width: 560px;
+      }
+      button {
+        display: block;
+        width: 100%;
+        padding: 12px;
+        margin: 8px 0;
+        font-size: 16px;
+      }
+      pre {
+        background: #111;
+        color: #0f0;
+        padding: 10px;
+        min-height: 140px;
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
+      video {
+        width: 100%;
+        max-height: 160px;
+        background: #000;
+      }
+      small {
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>Camera + Motion permission demos</h3>
+    <small
+      >Must be served over HTTPS. Test on a real iPhone (Safari) and Android
+      (Chrome).</small
+    >
+
+    <button id="d1">Demo 1: Promise.all (both at once)</button>
+    <button id="d2">Demo 2: camera, then motion</button>
+    <button id="d3">Demo 3: motion, then camera (best bet)</button>
+    <button id="d4">Demo 4: check current state (no popup)</button>
+    <video id="v" playsinline muted></video>
+    <pre id="log"></pre>
+
+    <script>
+      const logEl = document.getElementById("log");
+      const log = (m) => (logEl.textContent += m + "\n");
+      const clear = () => (logEl.textContent = "");
+
+      function askMotion() {
+        // Only iOS 13+ has requestPermission; elsewhere there is no prompt.
+        if (
+          typeof DeviceMotionEvent !== "undefined" &&
+          typeof DeviceMotionEvent.requestPermission === "function"
+        ) {
+          return DeviceMotionEvent.requestPermission();
+        }
+        return Promise.resolve("granted (no prompt on this platform)");
+      }
+
+      function askCamera() {
+        return navigator.mediaDevices
+          .getUserMedia({ video: true })
+          .then((stream) => {
+            document.getElementById("v").srcObject = stream;
+            document.getElementById("v").play();
+            return "granted";
+          });
+      }
+
+      const run = async (label, fn) => {
+        clear();
+        log("▶ " + label);
+        try {
+          await fn();
+        } catch (e) {
+          log("✖ threw: " + e.name + " - " + e.message);
+        }
+      };
+
+      // Demo 1: both calls fired in the same tick, inside the click gesture
+      d1.onclick = () =>
+        run("Promise.all", async () => {
+          const r = await Promise.allSettled([askMotion(), askCamera()]);
+          r.forEach((x, i) =>
+            log(
+              (i ? "camera: " : "motion: ") +
+                (x.status === "fulfilled" ? x.value : "REJECTED " + x.reason),
+            ),
+          );
+        });
+
+      // Demo 2: camera first. The await may consume the gesture, so motion can fail on iOS.
+      d2.onclick = () =>
+        run("camera then motion", async () => {
+          log("camera: " + (await askCamera()));
+          log("motion: " + (await askMotion()));
+        });
+
+      // Demo 3: motion first (needs the gesture), then camera (does not)
+      d3.onclick = () =>
+        run("motion then camera", async () => {
+          log("motion: " + (await askMotion()));
+          log("camera: " + (await askCamera()));
+        });
+
+      // Demo 4: what is already granted? (the "no popup" case)
+      d4.onclick = () =>
+        run("state check", async () => {
+          try {
+            const c = await navigator.permissions.query({ name: "camera" });
+            log("camera: " + c.state);
+          } catch (e) {
+            log("camera query unsupported: " + e.message);
+          }
+          for (const n of ["accelerometer", "gyroscope"]) {
+            try {
+              log(
+                n +
+                  ": " +
+                  (await navigator.permissions.query({ name: n })).state,
+              );
+            } catch (e) {
+              log(n + " query unsupported (normal on iOS)");
+            }
+          }
+          log(
+            "iOS-style motion prompt API: " +
+              (typeof DeviceMotionEvent !== "undefined" &&
+                typeof DeviceMotionEvent.requestPermission === "function"),
+          );
+        });
+    </script>
+  </body>
+</html>
